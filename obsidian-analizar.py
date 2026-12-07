@@ -8,6 +8,10 @@ import os
 from os import listdir
 from os.path import isfile
 
+import argparse
+
+import json
+
 from datetime import datetime, timedelta
 
 import pandas as pd
@@ -16,9 +20,29 @@ import mplcursors
 import numpy as np
 import re
 
-dir = "/home/enzo/Documents/notas-obsidian/Notas diarias/"
+dir = "/home/enzo/Documents/notas-obsidian/notas-diarias/"
+save_dir = "/home/enzo/Documents/notas-obsidian/"
+file_blacklist = ["0000-00-00.md", "autocompletion.md"]
 files = [f for f in os.listdir(dir) if os.path.isfile(os.path.join(dir, f))]
 sorted_files = sorted(files)
+
+# Flags
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    "--graph",
+    "-G",
+    action="store_true",
+    help="show the graph generated from sleep data")
+parser.add_argument(
+    "--print",
+    "-P",
+    nargs="+",
+    choices=["p", "s", "a"],
+    help="fields to be printed: p (peliculas), s (series), a (actividades)")
+
+args = parser.parse_args()
+
+# args are checked at the end (when all the data is generated)
 
 
 def remove_emojis(text):
@@ -43,7 +67,7 @@ def write_file_list(file_name: str, pelis_por_año: dict):
     dict_keys = pelis_por_año.keys()
     for key in dict_keys:
         pelis_por_año[año].sort()
-        with open(f"{file_name}-{key}.md", "w") as file:
+        with open(f"{save_dir}{file_name}-{key}.md", "w") as file:
             titulo = file_name.replace("-", " ").capitalize()
             file.write(f"# {titulo} {key}\n")
             for line in pelis_por_año[key]:
@@ -53,7 +77,12 @@ def write_file_list(file_name: str, pelis_por_año: dict):
                 file.write("\n")
 
 
-def leer_archivo(archivo):
+def save_activity_list(file_name: str, actividades: dict):
+    with open(f"{save_dir}{file_name}.json", "w") as file:
+        json.dump(actividades, file)
+
+
+def leer_archivo(archivo: str):
     pelis = []
     actividades = []
     despertarse = ""
@@ -93,6 +122,9 @@ def leer_archivo(archivo):
             inicio_flecha = stripped.find("→")
             if inicio_flecha != -1:
                 stripped = stripped[:inicio_flecha]
+
+            if len(stripped) <= 2:
+                continue
 
             match apartado:
                 # Actividades
@@ -139,6 +171,63 @@ def leer_archivo(archivo):
     return pelis, actividades, despertarse, dormir, series
 
 
+def draw_graph(lista_despertarse, lista_dormir):
+    despertarse_df = pd.DataFrame(lista_despertarse, columns=[
+                                  "fecha", "hora despertarse"])
+    dormir_df = pd.DataFrame(lista_dormir, columns=["fecha", "hora dormir"])
+
+    despertarse_df["fecha"] = pd.to_datetime(
+        despertarse_df["fecha"], format="%Y-%m-%d")
+    despertarse_df["hora despertarse"] = pd.to_datetime(
+        despertarse_df["hora despertarse"], format="%H:%M")
+    despertarse_df = despertarse_df.set_index("fecha")  # eje X
+
+    dormir_df["fecha"] = pd.to_datetime(dormir_df["fecha"], format="%Y-%m-%d")
+    dormir_df["hora dormir"] = pd.to_datetime(
+        dormir_df["hora dormir"], format="%H:%M")
+    dormir_df = dormir_df.set_index("fecha")  # eje X
+
+    # --- Plot settings ---
+    despertarse_color = "orange"
+    dormir_color = "blue"
+    despertarse_label = "Despertarse"
+    dormir_label = "Dormir"
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    despertarse_df.plot(marker='o', linestyle='none', ax=ax,
+                        label=despertarse_label, color=despertarse_color)
+    dormir_df.plot(marker='o', linestyle='none', ax=ax,
+                   label=dormir_label, color=dormir_color)
+    plt.gca().invert_yaxis()
+
+    # --- Gradiente azul → amarillo → azul ---
+    n = 512
+    alpha = -0.1
+    azul = np.array([0, 0, 1])
+    amarillo = np.array([1, 1, 0])
+
+    t = np.linspace(0, 1, n)
+    dist = np.abs(t - 0.5) * 2
+    dist = np.clip(dist / (1 - alpha), 0, 1)
+    gradient = azul * dist[:, None] + amarillo * (1 - dist[:, None])
+
+    # --- Plot ---
+    xlim = ax.get_xlim()
+    ylim = ax.get_ylim()
+    ax.imshow(gradient[:, None, :], aspect='auto', extent=[
+              xlim[0], xlim[1], ylim[0], ylim[1]], origin='lower', alpha=0.5, zorder=-1)
+
+    # Mostrar leyenda
+    mplcursors.cursor(ax, hover=True)  # ← tooltip al pasar el ratón
+    ax.legend()
+
+    plt.savefig(f"{save_dir}mimir-graph.svg", dpi=300)
+
+    plt.show()
+
+    plt.close()
+
+
 lista_pelis_año = {}
 lista_pelis = []
 
@@ -151,139 +240,87 @@ lista_despertarse = []
 lista_dormir = []
 
 archivos_encontrados = 0
+skipped_files = []
 
 for i in sorted_files:
-    archivo = dir + i
-    archivos_encontrados += 1
+    try:
+        archivo = dir + i
+        archivos_encontrados += 1
+        if i in file_blacklist:
+            continue
 
-    pelis, actividades, despertarse, dormir, series = leer_archivo(archivo)
+        pelis, actividades, despertarse, dormir, series = leer_archivo(archivo)
 
-    fecha_str = i.replace(".md", "")
-    fecha_dt = datetime.strptime(fecha_str, "%Y-%m-%d").date()
+        fecha_str = i.replace(".md", "")
+        fecha_dt = datetime.strptime(fecha_str, "%Y-%m-%d").date()
 
-    año = fecha_dt.year
+        año = fecha_dt.year
 
-    # Pelis por año
-    if año not in lista_pelis_año.keys():
-        lista_pelis_año[año] = []
+        # Pelis por año
+        if año not in lista_pelis_año.keys():
+            lista_pelis_año[año] = []
 
-    for cinematografía in pelis:
-        lista_pelis_año[año].append(cinematografía)
+        for cinematografía in pelis:
+            lista_pelis_año[año].append(cinematografía)
 
-    # Series por año
-    if año not in lista_series_año.keys():
-        lista_series_año[año] = []
+        # Series por año
+        if año not in lista_series_año.keys():
+            lista_series_año[año] = []
 
-    for episodio in series:
-        lista_series_año[año].append(episodio)
+        for episodio in series:
+            lista_series_año[año].append(episodio)
 
-    # Activaddes
-    for acto in actividades:
-        if acto not in lista_actividades.keys():
-            lista_actividades[acto] = 1
+        # Activaddes
+        for acto in actividades:
+            if acto not in lista_actividades.keys():
+                lista_actividades[acto] = 1
+            else:
+                lista_actividades[acto] += 1
+
+        # Hora despertarse
+        if len(despertarse) == 0:
+            continue
+        elif despertarse[-1] == ":":
+            continue
         else:
-            lista_actividades[acto] += 1
+            hora_despertarse = datetime.strptime(despertarse, "%H:%M")
+            fecha_despertarse = (fecha_str, hora_despertarse)
+            lista_despertarse.append(fecha_despertarse)
 
-    # Hora despertarse
+        # Hora dormir
+        if len(dormir) == 0:
+            continue
+        elif dormir[-1] == ":":
+            continue
+        else:
+            hora_dormir = datetime.strptime(dormir, "%H:%M")
+            if hora_dormir <= datetime.strptime("12:00", "%H:%M"):
+                fecha_dt += timedelta(days=1)
+                fecha_str = fecha_dt.strftime('%Y-%m-%d')
+            fecha_dormir = (fecha_str, hora_dormir)
+            lista_dormir.append(fecha_dormir)
 
-    if len(despertarse) == 0:
+    except Exception:
+        skipped_files.append(i)
         continue
-    elif despertarse[-1] == ":":
-        continue
-    else:
-        hora_despertarse = datetime.strptime(despertarse, "%H:%M")
-        fecha_despertarse = (fecha_str, hora_despertarse)
-        lista_despertarse.append(fecha_despertarse)
-
-    # Hora dormir
-    if len(dormir) == 0:
-        continue
-    elif dormir[-1] == ":":
-        continue
-    else:
-        hora_dormir = datetime.strptime(dormir, "%H:%M")
-        if hora_dormir <= datetime.strptime("12:00", "%H:%M"):
-            fecha_dt += timedelta(days=1)
-            fecha_str = fecha_dt.strftime('%Y-%m-%d')
-        fecha_dormir = (fecha_str, hora_dormir)
-        lista_dormir.append(fecha_dormir)
 
 
 # Exportar como archivo
 write_file_list("lista-pelis", lista_pelis_año)
 write_file_list("lista-series", lista_series_año)
 
-# Graph
-despertarse_df = pd.DataFrame(lista_despertarse, columns=[
-                              "fecha", "hora despertarse"])
-dormir_df = pd.DataFrame(lista_dormir, columns=["fecha", "hora dormir"])
+save_activity_list("lista-actividades", lista_actividades)
 
-despertarse_df["fecha"] = pd.to_datetime(
-    despertarse_df["fecha"], format="%Y-%m-%d")
-despertarse_df["hora despertarse"] = pd.to_datetime(
-    despertarse_df["hora despertarse"], format="%H:%M")
-despertarse_df = despertarse_df.set_index("fecha")  # eje X
+if not args.print or args.graph:
+    print(f"\nNº archivos encontrados: {archivos_encontrados}")
+    print(f"\nArchivos saltados: {skipped_files}")
 
-dormir_df["fecha"] = pd.to_datetime(dormir_df["fecha"], format="%Y-%m-%d")
-dormir_df["hora dormir"] = pd.to_datetime(
-    dormir_df["hora dormir"], format="%H:%M")
-dormir_df = dormir_df.set_index("fecha")  # eje X
-
-# Plot settings
-despertarse_color = "orange"
-dormir_color = "blue"
-despertarse_label = "Despertarse"
-dormir_label = "Dormir"
-
-# 2 graficos
-# fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4))
-# despertarse_df.plot(marker='o', linestyle='none', ax=ax1,
-#                     title=despertarse_label, label=despertarse_label, color=despertarse_color)
-# dormir_df.plot(marker='o', linestyle='none', ax=ax2,
-#                title=dormir_label, label=dormir_label, color=dormir_color)
-
-# 1 graficos
-fig, ax = plt.subplots(figsize=(10, 4))
-despertarse_df.plot(marker='o', linestyle='none', ax=ax,
-                    label=despertarse_label, color=despertarse_color)
-dormir_df.plot(marker='o', linestyle='none', ax=ax,
-               label=dormir_label, color=dormir_color)
-plt.gca().invert_yaxis()
-
-# Gradiente azul → amarillo → azul
-n = 512
-alpha = -0.1
-azul = np.array([0, 0, 1])
-amarillo = np.array([1, 1, 0])
-
-# --- Construir gradiente ---
-t = np.linspace(0, 1, n)
-dist = np.abs(t - 0.5) * 2
-dist = np.clip(dist / (1 - alpha), 0, 1)
-gradient = azul * dist[:, None] + amarillo * (1 - dist[:, None])
-
-# --- Plot ---
-xlim = ax.get_xlim()
-ylim = ax.get_ylim()
-ax.imshow(gradient[:, None, :], aspect='auto', extent=[
-          xlim[0], xlim[1], ylim[0], ylim[1]], origin='lower', alpha=0.5, zorder=-1)
-
-# Mostrar grafica
-mplcursors.cursor(ax, hover=True)  # ← tooltip al pasar el ratón
-ax.legend()
-
-# Print values
-# print(f"Pelis:\n{lista_pelis_año}\n")
-# print(f"Series:\n{lista_series_año}\n")
-print(f"Actividades:\n{lista_actividades}\n")
-print(f"{despertarse_df}\n{dormir_df}")
-print(f"\nNº archivos encontrados: {archivos_encontrados}")
-
-# Guardar grafica
-plt.savefig('mimir-graph.svg', dpi=300)
-print("(Plot saved!)")
-
-# Confirmacion
-if input("¿Quieres mostrar el grafo? [y/N] ").strip().lower() == "y":
-    plt.show()
-plt.close()
+if args.graph:
+    draw_graph(lista_despertarse, lista_dormir)
+if args.print:
+    if "p" in args.print:
+        print(f"Pelis:\n{lista_pelis_año}\n")
+    if "s" in args.print:
+        print(f"Series:\n{lista_series_año}\n")
+    if "a" in args.print:
+        print(f"Actividades:\n{lista_actividades}\n")

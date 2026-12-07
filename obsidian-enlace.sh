@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # @vicinae.schemaVersion 1
-# @vicinae.title Buscar enlaces Obsidian
+# @vicinae.title Buscar Enlaces Obsidian
 # @vicinae.mode silent
 # @vicinae.exec ["/usr/bin/env", "bash"]
 # Copiar y pegar un enlace de mis notas de Obsidian
