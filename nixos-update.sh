@@ -8,14 +8,15 @@ set -e
 
 cd /etc/nixos/
 
-FLAKE="/etc/nixos#nixos"
+NIXOS_FLAKE="/etc/nixos#nixos"
+NH_FLAKE="/etc/nixos"
 
 echo "======================================"
 echo "       NixOS Configuration Update"
 echo "======================================"
 echo
 
-# Check if there are changes in the configuration
+## Check if there are changes in the configuration
 if git diff --quiet && git diff --cached --quiet && [ -z "$(git status --porcelain)" ]; then
     echo "No configuration changes detected, exiting."
     read -rp "¿Continuar? [y/N] " answer
@@ -42,7 +43,7 @@ alejandra . &>/dev/null \
 echo "✅ Formatting completed."
 echo
 
-# Stage formatted changes
+## Stage formatted changes
 git add /etc/nixos/*
 
 echo "→ Added changes"
@@ -51,7 +52,7 @@ echo
 echo "→ Ejecutando dry-build..."
 echo
 
-if ! sudo nixos-rebuild dry-build --flake "$FLAKE"; then
+if ! sudo nixos-rebuild dry-build --flake "$NIXOS_FLAKE"; then
     echo
     echo "❌ dry-build ha fallado."
     echo "No se ha aplicado ningún cambio."
@@ -75,8 +76,9 @@ echo
 echo "→ Aplicando configuración..."
 echo
 
-#sudo nixos-rebuild switch --flake "$FLAKE"
-sudo nixos-rebuild switch --flake "$FLAKE" &>nixos-switch.log || (cat nixos-switch.log | grep --color error && exit 1)
+# sudo nixos-rebuild switch --flake "$NIXOS_FLAKE"
+# sudo nixos-rebuild switch --flake "$NIXOS_FLAKE" &>nixos-switch.log || (cat nixos-switch.log | grep --color error && exit 1)
+nh os switch /etc/nixos -H nixos
 
 echo "======================================"
 echo "       ✅ NixOS actualizado"
