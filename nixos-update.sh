@@ -52,7 +52,8 @@ echo
 echo "→ Ejecutando dry-build..."
 echo
 
-if ! sudo nixos-rebuild dry-build --flake "$NIXOS_FLAKE"; then
+# if ! sudo nixos-rebuild dry-build --flake "$NIXOS_FLAKE"; then
+if ! nh os switch "$NH_FLAKE" -H nixos --dry; then
     echo
     echo "❌ dry-build ha fallado."
     echo "No se ha aplicado ningún cambio."
@@ -78,7 +79,7 @@ echo
 
 # sudo nixos-rebuild switch --flake "$NIXOS_FLAKE"
 # sudo nixos-rebuild switch --flake "$NIXOS_FLAKE" &>nixos-switch.log || (cat nixos-switch.log | grep --color error && exit 1)
-nh os switch /etc/nixos -H nixos
+nh os switch "$NH_FLAKE" -H nixos
 
 echo "======================================"
 echo "       ✅ NixOS actualizado"
