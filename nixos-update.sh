@@ -77,9 +77,12 @@ echo
 echo "→ Aplicando configuración..."
 echo
 
-# sudo nixos-rebuild switch --flake "$NIXOS_FLAKE"
-# sudo nixos-rebuild switch --flake "$NIXOS_FLAKE" &>nixos-switch.log || (cat nixos-switch.log | grep --color error && exit 1)
-nh os switch "$NH_FLAKE" -H nixos
+# sudo nixos-rebuild switch --flake "$NIXOS_FLAKE" --upgrade
+# sudo nixos-rebuild switch --flake "$NIXOS_FLAKE" --upgrade &>nixos-switch.log || (cat nixos-switch.log | grep --color error && exit 1)
+nh os switch "$NH_FLAKE" --update --hostname nixos
+
+# nix-collect-garbage -d
+nh clean all --keep 3
 
 echo "======================================"
 echo "       ✅ NixOS actualizado"
