@@ -52,13 +52,19 @@ echo
 echo "→ Ejecutando dry-build..."
 echo
 
-# if ! sudo nixos-rebuild dry-build --flake "$NIXOS_FLAKE"; then
-if ! nh os switch "$NH_FLAKE" -H nixos --dry; then
-    echo
-    echo "❌ dry-build ha fallado."
-    echo "No se ha aplicado ningún cambio."
-    exit 1
+read -rp "¿Hacer dry-build? [Y/n] " answer
+
+if [[ "$answer" != "n" || "$answer" != "N" ]]; then
+    echo "Saltando dry-build."
+else
+    if ! nh os switch "$NH_FLAKE" -H nixos --dry; then
+        echo
+        echo "❌ dry-build ha fallado."
+        echo "No se ha aplicado ningún cambio."
+        exit 1
+    fi
 fi
+# if ! sudo nixos-rebuild dry-build --flake "$NIXOS_FLAKE"; then
 
 echo
 echo "✅ dry-build correcto."
